@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://docs.google.com https://*.googleusercontent.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; frame-src https://drive.google.com; base-uri 'none'; form-action 'self'">
+<title>Eco Sport Club · Portal de socios</title>
+<link rel="icon" href="assets/favicon.png">
+<link href="https://fonts.googleapis.com/css2?family=Carlito:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/styles.css">
+</head>
+<body>
+<main id="login" class="cover">
+  <div class="cover-art" aria-hidden="true"><img src="assets/portada.png" alt=""></div>
+  <div class="cover-panel">
+    <h1>Portal de socios</h1>
+    <p>Avance del mes, cierres, informes y reuniones de Eco Sport Club Toluca.</p>
+    <form id="form" novalidate>
+      <label for="user">Usuario</label>
+      <input id="user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+      <label for="pass">Contraseña</label>
+      <div class="pass">
+        <input id="pass" name="password" type="password" autocomplete="current-password" required>
+        <button type="button" id="peek" aria-pressed="false">Ver</button>
+      </div>
+      <p id="error" class="error" role="alert"></p>
+      <button type="submit" id="enter" class="primary">Entrar</button>
+    </form>
+    <noscript><p class="error">Activa JavaScript para entrar al portal.</p></noscript>
+  </div>
+</main>
+
+<div id="app" hidden>
+  <header class="top">
+    <a href="#avance" class="brand"><img src="assets/wordmark-blanco.png" alt="Eco Sport Club" width="130" height="38"></a>
+    <nav aria-label="Secciones">
+      <a href="#avance">Avance del mes</a>
+      <a href="#cierre">Cierre de mes</a>
+      <a href="#informes">Informes mensuales</a>
+      <a href="#reuniones">Reuniones de socios</a>
+    </nav>
+    <button id="logout" type="button">Salir</button>
+  </header>
+
+  <section id="avance" class="block">
+    <div class="wrap">
+      <header class="head"><h2>Avance del mes</h2><p id="avance-meta" class="meta"></p></header>
+      <div id="avance-body" class="body" aria-live="polite"></div>
+    </div>
+  </section>
+
+  <section id="cierre" class="block alt">
+    <div class="wrap">
+      <header class="head"><h2>Cierre de mes</h2>
+        <label class="picker">Mes <select id="mes"></select></label></header>
+      <div id="tabs" class="tabs" role="tablist" aria-label="Temas del cierre"></div>
+      <div id="cierre-body" class="body" role="tabpanel" aria-live="polite"></div>
+    </div>
+  </section>
+
+  <section id="informes" class="block">
+    <div class="wrap">
+      <header class="head"><h2>Informes mensuales</h2><a id="informes-drive" class="link" target="_blank" rel="noopener">Abrir carpeta en Drive</a></header>
+      <div id="informes-body" class="body"></div>
+    </div>
+  </section>
+
+  <section id="reuniones" class="block alt">
+    <div class="wrap">
+      <header class="head"><h2>Reuniones de socios</h2><a id="reuniones-drive" class="link" target="_blank" rel="noopener">Abrir carpeta en Drive</a></header>
+      <div id="reuniones-body" class="body"></div>
+    </div>
+  </section>
+
+  <footer class="foot"><div class="wrap"><img src="assets/isotipo.png" alt="" width="44" height="44">
+    <p>Eco Sport Club Toluca. Información confidencial para socios.</p></div></footer>
+</div>
+
+<script src="assets/vault.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>
