@@ -74,6 +74,28 @@ function ymd(x) {
   return p ? [p[1], p[2].padStart(2,'0'), p[3]?.padStart(2,'0')].filter(Boolean).join('-') : String(x);
 }
 
+/* ---------- Índice del portal: pestaña "Portal" de la hoja de datos del cierre ----------
+   Columnas: seccion (avance | informes | reuniones), periodo (AAAA-MM), id_archivo, tipo, nombre, nota.
+   Si falta o falla, el portal usa lo que trae assets/vault.js. */
+const MES_ANIO = new RegExp(`(${MESES.join('|')})\\s+(\\d{4})`, 'i');
+const periodName = p => { const m = MESES[Number(p.slice(5, 7)) - 1]; return `${m[0].toUpperCase() + m.slice(1)} ${p.slice(0, 4)}`; };
+function periodIn(text) {
+  const m = String(text ?? '').match(MES_ANIO);
+  return m ? `${m[2]}-${String(MESES.indexOf(m[1].toLowerCase()) + 1).padStart(2, '0')}` : '';
+}
+async function loadIndex() {
+  try {
+    const raw = await sheet(cfg.cierre.id, 'Portal', 'A1:F1000');
+    // Si la pestaña no existe, Google responde con la primera hoja: esas filas no traen id_archivo y se descartan.
+    return raw.map(r => ({
+      seccion: String(r.seccion ?? '').trim().toLowerCase(), periodo: ymd(r.periodo).slice(0, 7), id: String(r.id_archivo ?? '').trim(),
+      type: String(r.tipo || 'PDF').trim(), name: String(r.nombre ?? '').trim(), note: String(r.nota ?? '').trim()
+    })).filter(r => /^[\w-]{20,}$/.test(r.id) && /^\d{4}-(0[1-9]|1[0-2])$/.test(r.periodo));
+  } catch (e) { console.warn('Sin índice del portal', e); return []; }
+}
+let indexReady = null;
+const portalIndex = () => indexReady ??= loadIndex();
+
 /* ---------- Formato y componentes ---------- */
 const nf = new Intl.NumberFormat('es-MX', {maximumFractionDigits:0});
 const n0 = v => v == null ? '—' : nf.format(v);
@@ -121,14 +143,22 @@ function ring(p) {
     <text x="100" y="108" text-anchor="middle" font-size="36">${pct(p)}</text>
     <text x="100" y="132" text-anchor="middle" font-size="13">renovación</text></svg>`;
 }
+async function avanceDays(id) {
+  const raw = await sheet(id, cfg.avance.sheet, 'A1:AF400');
+  return raw.filter(r => r.fecha).map(r => ({...r, fecha: ymd(r.fecha)})).sort((a, b) => a.fecha.localeCompare(b.fecha));
+}
 async function avance() {
   const body = $('#avance-body'); loading(body);
   try {
-    const [raw, comp] = await Promise.all([
-      sheet(cfg.avance.id, cfg.avance.sheet, 'A1:AF400'),
+    const [index, comp] = await Promise.all([
+      portalIndex(),
       sheet(cfg.comparativo.id, cfg.comparativo.sheet, 'A1:G32').catch(() => [])
     ]);
-    const days = raw.filter(r => r.fecha).map(r => ({...r, fecha: ymd(r.fecha)})).sort((a, b) => a.fecha.localeCompare(b.fecha));
+    // El mes más reciente que ya tenga días; una hoja recién creada (solo encabezado) se salta.
+    const sheets = new Map(index.filter(r => r.seccion === 'avance').map(r => [r.periodo, r.id]));
+    const ids = [...new Set([...[...sheets].sort((a, b) => b[0].localeCompare(a[0])).map(r => r[1]), cfg.avance.id])];
+    let days = [];
+    for (const id of ids) { days = await avanceDays(id); if (days.length) break; }
     if (!days.length) { body.innerHTML = '<div class="state">La hoja del mes todavía no tiene días registrados.</div>'; return; }
     const last = days[days.length - 1];
     const [yy, mm] = last.fecha.split('-').map(Number);
@@ -143,18 +173,21 @@ async function avance() {
     const lbl = d => String(Number(d.fecha.slice(8)));
     $('#avance-meta').innerHTML = `<span class="chip"><i></i>Preliminar</span> ${mes[0].toUpperCase() + mes.slice(1)} ${yy}, con datos al ${Number(last.fecha.slice(8))} de ${mes}`;
 
-    const compDays = comp.filter(r => num(r.fecha));
-    let trend = '';
-    if (compDays.length) {
-      let a = 0, b = 0;
-      const labels = compDays.map(r => String(num(r.fecha)));
-      const prevCol = `ingreso_${pab}`;
-      if (prevCol in compDays[0]) {
-        const prevAcc = compDays.map(r => (b += num(r[prevCol]) || 0));
-        const nowAcc = compDays.map((r, i) => days[i] ? (a = num(days[i].ingreso_acumulado_mxn) ?? a) : null);
-        trend = panel(`Ingreso acumulado frente a ${prev}`, lineChart(labels, [
-          {name: mes, color: '#4B9F9B', values: nowAcc}, {name: prev, color: '#6B7073', values: prevAcc}], short), 'Mismo día del mes, por fecha de pago.');
-      }
+    // Ingreso acumulado del mes anterior: de su hoja de avance; si no está en el índice, del comparativo histórico.
+    const prevId = sheets.get(mm === 1 ? `${yy - 1}-12` : `${yy}-${String(mm - 1).padStart(2, '0')}`);
+    const prevDays = prevId ? await avanceDays(prevId).catch(() => []) : [];
+    const byDay = list => new Map(list.map(d => [Number(d.fecha.slice(8)), num(d.ingreso_acumulado_mxn)]));
+    let prevAcc = byDay(prevDays), trend = '';
+    const prevCol = `ingreso_${pab}`, compDays = comp.filter(r => num(r.fecha));
+    if (!prevAcc.size && compDays.length && prevCol in compDays[0]) {
+      let b = 0;
+      prevAcc = new Map(compDays.map(r => [num(r.fecha), b += num(r[prevCol]) || 0]));
+    }
+    if (prevAcc.size) {
+      const now = byDay(days), labels = Array.from({length: Math.max(...prevAcc.keys(), ...now.keys())}, (_, i) => i + 1);
+      trend = panel(`Ingreso acumulado frente a ${prev}`, lineChart(labels.map(String), [
+        {name: mes, color: '#4B9F9B', values: labels.map(d => now.get(d) ?? null)},
+        {name: prev, color: '#6B7073', values: labels.map(d => prevAcc.get(d) ?? null)}], short), 'Mismo día del mes, por fecha de pago.');
     }
 
     body.innerHTML = `
@@ -281,7 +314,7 @@ const VIEWS = [
     </div><div class="grid">
       ${panel('Registros con horario por edad', bars(reg, n0, '#9E4F86'), 'Son registros con horario vigente, no afiliados.')}
       ${panel('Inscritos sin asistir, por franja', bars(slots, v => pct(v, 0)), 'En coral, las franjas con 40 % o más.')}
-    </div>${month >= '2026-09' && month <= '2026-11' ? '<p class="note">Septiembre a noviembre: asistencia calculada por registro, sin ventana de horario.</p>' : ''}`;
+    </div>${month >= '2026-09' && month <= '2026-11' ? '<p class="note">Septiembre a noviembre: asistencia calculada por registro, sin ventana de horario.</p>' : month === '2026-12' ? '<p class="note">Diciembre: del 1 al 9 la asistencia se calcula por registro, sin ventana de horario; desde el 10, por cliente y dentro del horario de su clase.</p>' : ''}`;
   }
 ];
 function paint() {
@@ -304,10 +337,20 @@ async function cierre() {
 }
 
 /* ---------- 3 y 4. Documentos ---------- */
-function docs(key) {
+function docGroups(key, index) {
+  // Documentos de vault.js más los del índice. Gana el índice si repite archivo o, en informes, si repite mes.
+  const fixed = cfg[key].groups.flatMap(g => g.files.map(d => ({...d, periodo: periodIn(g.title) || periodIn(d.name)})));
+  const live = index.filter(r => r.seccion === key).map(r => ({...r, name: r.name || periodName(r.periodo)}));
+  const same = (a, b) => a.id === b.id || (key === 'informes' && a.periodo && a.periodo === b.periodo);
+  const latest = live.filter((d, i) => !live.slice(i + 1).some(x => same(x, d)));
+  const all = [...latest, ...fixed.filter(d => !latest.some(x => same(x, d)))].sort((a, b) => b.periodo.localeCompare(a.periodo));
+  if (key === 'informes') return [{title: '', files: all}];
+  return [...new Set(all.map(d => d.periodo))].map(p => ({title: p ? periodName(p) : 'Otros', files: all.filter(d => d.periodo === p)}));
+}
+function docs(key, index = []) {
   const f = cfg[key], folder = `https://drive.google.com/drive/folders/${encodeURIComponent(f.folder)}`;
   $(`#${key}-drive`).href = folder;
-  $(`#${key}-body`).innerHTML = f.groups.map(g => `<div class="month">${g.title ? `<h3>${esc(g.title)}</h3>` : ''}<div class="docs">${g.files.map(d => `
+  $(`#${key}-body`).innerHTML = docGroups(key, index).map(g => `<div class="month">${g.title ? `<h3>${esc(g.title)}</h3>` : ''}<div class="docs">${g.files.map(d => `
       <a class="doc" href="https://drive.google.com/file/d/${encodeURIComponent(d.id)}/view" target="_blank" rel="noopener">
         <span class="type" aria-hidden="true">${esc(d.type)}</span><span><strong>${esc(d.name)}</strong><small>${esc(d.note)}</small></span></a>`).join('')}</div></div>`).join('')
     + `<div class="live"><h3>Carpeta en vivo</h3><p>Lo que se suba a Drive aparece aquí${key === 'reuniones' ? ', organizado por mes' : ''}.</p>
@@ -318,6 +361,7 @@ function docs(key) {
 function start() {
   $('#login').hidden = true; $('#app').hidden = false; $('#pass').value = '';
   docs('informes'); docs('reuniones');
+  portalIndex().then(ix => { if (ix.length) ['informes', 'reuniones'].forEach(k => ix.some(r => r.seccion === k) && docs(k, ix)); });
   avance(); cierre();
   const links = [...document.querySelectorAll('.top nav a')];
   const spy = () => {
